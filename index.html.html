@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Y-Haplogroup Dynamics Simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0f172a}
+.app{width:min(1500px,98vw);margin:12px auto 28px;border:1px solid #c9dff8;border-radius:10px;overflow:hidden;box-shadow:0 2px 18px rgba(30,80,130,.12)}
+header{background:linear-gradient(#eaf5ff,#f8fbff);border-bottom:1px solid #c9dff8;text-align:center;padding:12px}
+header h1{margin:0;font-size:28px;font-weight:800}
+header p{margin:6px 0 0;font-size:15px}
+.main{display:grid;grid-template-columns:315px 1fr;min-height:1260px}
+aside{border-right:1px solid #d8dde4;background:#fbfbfc;padding:10px}
+.panel{background:#fff;border:1px solid #e0e4ea;border-radius:8px;padding:12px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.04)}
+.panel h3{margin:0 0 10px;font-size:15px}
+label{display:block;font-size:13px;font-weight:700;margin:8px 0 4px}
+input[type=number]{width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;font-size:14px}
+button{width:100%;border:0;border-radius:6px;padding:11px 8px;font-weight:800;font-size:14px;color:white;cursor:pointer;margin:6px 0;box-shadow:inset 0 -2px 0 rgba(0,0,0,.15)}
+.blue{background:linear-gradient(#2e8fff,#0763d6)}
+.green{background:linear-gradient(#1da944,#08782a)}
+.red{background:linear-gradient(#ef5050,#d82424)}
+.gray{background:linear-gradient(#a2aab3,#747d87)}
+.small{font-size:12px;color:#475569;line-height:1.35;margin-top:6px}
+.warn{color:#d92525;font-weight:700;font-size:13px;min-height:18px}
+.hgrow{display:grid;grid-template-columns:30px 1fr 48px;gap:7px;align-items:center;margin:6px 0}
+.swatch{width:18px;height:18px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.15)}
+.stats{background:#eaf4ff;border-color:#b8d9ff}
+.stat-row{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:14px;margin:8px 0}
+.stat-row strong{font-weight:800}
+.stage{position:relative;background:white;min-height:800px}
+#canvas{display:block;width:1180px;height:800px;max-width:100%;aspect-ratio:1180/800}
+#areaCanvas{display:block;width:1180px;height:230px;max-width:100%;aspect-ratio:1180/230;border-top:1px solid #e2e8f0}
+#populationCanvas{display:block;width:1180px;height:230px;max-width:100%;aspect-ratio:1180/230;border-top:1px solid #e2e8f0}
+.legend{position:absolute;left:24px;bottom:16px;background:rgba(255,255,255,.94);border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:13px}
+.legend-row{display:flex;gap:7px;align-items:center;margin:4px 0}
+.topbox{position:absolute;right:24px;top:20px;background:rgba(255,255,255,.94);border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:13px;min-width:250px}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+<h1>Y-Haplogroup Dynamics Simulator</h1>
+<p>Explore how Y-chromosome haplogroup frequencies change through time under different demographic scenarios.</p>
+</header>
+
+<div class="main">
+<aside>
+<div class="panel">
+<h3>1. Population and generations</h3>
+<label>Generations (1–100)</label>
+<input id="genInput" type="number" min="0" max="100" value="50">
+<label>Initial population (10–1,000,000)</label>
+<input id="startPopInput" type="number" min="10" max="1000000" value="1000">
+<label>Final population (10–1,000,000)</label>
+<input id="endPopInput" type="number" min="10" max="1000000" value="100000">
+<label>Normal generation-to-generation range (+/-% per generation)</label>
+<input id="growthRangeInput" type="number" min="0" max="50" value="10" step="0.5">
+<label>Black swan probability per generation (%)</label>
+<input id="blackSwanProbInput" type="number" min="0" max="50" value="0" step="0.1">
+<label>Maximum black swan population loss (%)</label>
+<input id="blackSwanLossInput" type="number" min="1" max="99" value="80" step="1">
+<label>Population chart scale</label>
+<select id="populationScaleInput" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;font-size:14px">
+  <option value="log" selected>Logarithmic (recommended)</option>
+  <option value="linear">Linear</option>
+</select>
+<label>Effective male population ratio (0.001–1.0)</label>
+<input id="neRatioInput" type="number" min="0.001" max="1" value="0.2" step="0.01">
+<div class="small">Effective population size: Ne = total population × ratio. Normal growth is constrained by the selected range. Optional black swans can suddenly reduce population; later recovery is automatically steered toward the selected final population.</div>
+</div>
+
+<div class="panel">
+<h3>2. Starting shares in Generation 0</h3>
+<div id="hgInputs"></div>
+<div class="warn" id="warn"></div>
+<div class="small">The sum may not exceed 100%. Haplogroups may be set to 0%. Unassigned percentage points are distributed evenly among haplogroups with a non-zero starting share.</div>
+</div>
+
+<div class="panel">
+<h3>3. Simulation</h3>
+<button id="startBtn" class="blue">Start / re-simulate</button>
+<button id="playBtn" class="green">Play</button>
+<button id="stepOneBtn" class="green">Step +1 generation</button>
+<button id="stepTenBtn" class="green">Step +10 generations</button>
+<button id="pauseBtn" class="red">Pause</button>
+<button id="resetBtn" class="gray">Reset</button>
+
+</div>
+
+<div class="panel stats">
+<h3>Output</h3>
+<div class="stat-row"><span>Total years</span><strong id="yearsOut">—</strong></div>
+<div class="stat-row"><span>Average annual growth</span><strong id="growthOut">—</strong></div>
+<div class="stat-row"><span>Generation</span><strong id="genOut">0</strong></div>
+<div class="stat-row"><span>Total population</span><strong id="popOut">—</strong></div>
+<div class="stat-row"><span>Effective male population</span><strong id="neOut">—</strong></div>
+<div class="stat-row"><span>Genetic drift</span><strong id="driftOut">—</strong></div>
+</div>
+</aside>
+
+<section class="stage">
+<canvas id="canvas" width="1180" height="800"></canvas>
+<canvas id="areaCanvas" width="1180" height="230"></canvas>
+<canvas id="populationCanvas" width="1180" height="230"></canvas>
+<div class="topbox" id="topbox"></div>
+<div class="legend" id="legend"></div>
+</section>
+</div>
+</div>
+
+<script>
+const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
+const areaCanvas=document.getElementById("areaCanvas"),areaCtx=areaCanvas.getContext("2d");
+const populationCanvas=document.getElementById("populationCanvas"),populationCtx=populationCanvas.getContext("2d");
+const genInput=document.getElementById("genInput"),startPopInput=document.getElementById("startPopInput"),endPopInput=document.getElementById("endPopInput"),neRatioInput=document.getElementById("neRatioInput"),growthRangeInput=document.getElementById("growthRangeInput"),blackSwanProbInput=document.getElementById("blackSwanProbInput"),blackSwanLossInput=document.getElementById("blackSwanLossInput"),populationScaleInput=document.getElementById("populationScaleInput");
+const hgInputs=document.getElementById("hgInputs"),warn=document.getElementById("warn");
+const startBtn=document.getElementById("startBtn"),playBtn=document.getElementById("playBtn"),stepOneBtn=document.getElementById("stepOneBtn"),stepTenBtn=document.getElementById("stepTenBtn"),pauseBtn=document.getElementById("pauseBtn"),resetBtn=document.getElementById("resetBtn");
+const yearsOut=document.getElementById("yearsOut"),growthOut=document.getElementById("growthOut"),genOut=document.getElementById("genOut"),popOut=document.getElementById("popOut"),neOut=document.getElementById("neOut");
+const legend=document.getElementById("legend"),topbox=document.getElementById("topbox");
+
+const names=["A","B","C","D","E"];
+const colors=["#e53935","#1e88e5","#43a047","#fb8c00","#8e24aa"];
+let data=[],populations=[],currentGen=0,timer=null,hasSimulation=false;
+
+function makeRng(){
+  let a=new Uint32Array(1);
+  if(window.crypto && crypto.getRandomValues) crypto.getRandomValues(a); else a[0]=Date.now();
+  let seed=a[0];
+  return function(){
+    seed=(seed+0x6D2B79F5)>>>0;
+    let t=seed;
+    t=Math.imul(t^t>>>15,t|1);
+    t^=t+Math.imul(t^t>>>7,t|61);
+    return ((t^t>>>14)>>>0)/4294967296;
+  }
+}
+
+function normal(rng){
+  let u=0,v=0;
+  while(u===0) u=rng();
+  while(v===0) v=rng();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+
+function initInputs(){
+  hgInputs.innerHTML="";
+  const defaults=[40,25,15,12,8];
+  for(let i=0;i<5;i++){
+    const row=document.createElement("div");
+    row.className="hgrow";
+    row.innerHTML=`<span><span class="swatch" style="background:${colors[i]}"></span></span>
+      <label style="margin:0">HG ${names[i]}</label>
+      <input id="hg${i}" type="number" min="0" max="100" value="${defaults[i]}" step="1">`;
+    hgInputs.appendChild(row);
+  }
+}
+initInputs();
+
+function readSettings(){
+  const gens=Math.max(1,Math.min(100,Math.round(Number(genInput.value)||50)));
+  genInput.value=gens;
+  const startPop=Math.max(10,Math.min(1000000,Math.round(Number(startPopInput.value)||1000)));
+  const endPop=Math.max(10,Math.min(1000000,Math.round(Number(endPopInput.value)||100000)));
+  const neRatio=Math.max(0.001,Math.min(1,Number(neRatioInput.value)||0.2));
+  const growthRange=Math.max(0,Math.min(50,Number(growthRangeInput.value)||10))/100;
+  const blackSwanProb=Math.max(0,Math.min(50,Number(blackSwanProbInput.value)||0))/100;
+  const blackSwanLoss=Math.max(1,Math.min(99,Number(blackSwanLossInput.value)||80))/100;
+
+  startPopInput.value=startPop; endPopInput.value=endPop; neRatioInput.value=neRatio;
+  growthRangeInput.value=(growthRange*100); blackSwanProbInput.value=(blackSwanProb*100); blackSwanLossInput.value=(blackSwanLoss*100);
+
+  let shares=[],sum=0;
+  for(let i=0;i<5;i++){
+    let raw=document.getElementById("hg"+i).value;
+    let v=Math.max(0,Math.min(100,Number(raw)));
+    if(!Number.isFinite(v)) v=0;
+    document.getElementById("hg"+i).value=v;
+    shares.push(v); sum+=v;
+  }
+  if(sum>100){
+    warn.textContent="The starting shares exceed 100%. Please reduce them.";
+    return null;
+  }
+  if(sum<=0){
+    warn.textContent="At least one haplogroup must have a starting share above 0%.";
+    return null;
+  }
+  warn.textContent="";
+  if(sum<100){
+    const positive=shares.map((x,i)=>x>0?i:null).filter(i=>i!==null);
+    const add=(100-sum)/positive.length;
+    shares=shares.map((x,i)=>x>0?x+add:0);
+  }
+  const norm=shares.reduce((a,b)=>a+b,0);
+  shares=shares.map(x=>x/norm);
+  return {gens,startPop,endPop,shares,neRatio,growthRange,blackSwanProb,blackSwanLoss};
+}
+
+function averageAnnualGrowth(startPop,endPop,gens){
+  const years=gens*28;
+  const r=Math.pow(endPop/startPop,1/years)-1;
+  return {years,r};
+}
+
+function makePopulationPath(startPop,endPop,gens,rng,range=0.10,blackSwanProb=0,blackSwanLoss=0.80){
+  // Bounded random path:
+  // Normal generations fluctuate within +/- range.
+  // A black swan can reduce the population by up to blackSwanLoss.
+  // After shocks, the model steers growth toward the selected final population.
+  const pops=[startPop];
+
+  for(let g=1; g<gens; g++){
+    const prev=pops[g-1];
+    const remaining=gens-g;
+
+    // Required average growth from current population to final population.
+    const required=Math.pow(endPop/prev,1/(remaining+1))-1;
+
+    // Random normal fluctuation, constrained by the selected range.
+    let randomShock=(rng()*2-1)*range;
+
+    // Natural catch-up: if population is below the target trajectory,
+    // recovery is accelerated but still not allowed to explode unrealistically.
+    let growth=required+randomShock;
+
+    // Soft bound for ordinary demographic change.
+    // If the endpoint mathematically requires stronger growth, allow it.
+    const lower=-range;
+    const upper=Math.max(range, required + range);
+    growth=Math.max(lower,Math.min(upper,growth));
+
+    let next=Math.max(10,Math.round(prev*(1+growth)));
+
+    // Optional black swan mortality event.
+    if(blackSwanProb>0 && rng()<blackSwanProb){
+      const loss=blackSwanLoss*(0.25+0.75*rng()); // between 25% and 100% of max loss
+      next=Math.max(10,Math.round(next*(1-loss)));
+    }
+
+    pops.push(next);
+  }
+
+  pops.push(endPop);
+  return pops;
+}
+
+function normalizeToTotal(raw,total){
+  const sum=raw.reduce((a,b)=>a+b,0);
+  if(sum<=0){
+    const base=Math.floor(total/raw.length);
+    const arr=new Array(raw.length).fill(base);
+    arr[0]+=total-arr.reduce((a,b)=>a+b,0);
+    return arr;
+  }
+  const scaled=raw.map(v=>v/sum*total);
+  const counts=scaled.map(Math.floor);
+  let diff=total-counts.reduce((a,b)=>a+b,0);
+  const order=scaled.map((v,i)=>({i,frac:v-Math.floor(v)})).sort((a,b)=>b.frac-a.frac);
+  for(let k=0;k<diff;k++) counts[order[k%order.length].i]++;
+  return counts;
+}
+
+function driftFromNe(probs,ne,rng){
+  // Multinomial/Wright-Fisher approximation.
+  // For small Ne, sample exactly. For large Ne, use normal approximation.
+  const k=probs.length;
+  const eff=Math.max(1,Math.round(ne));
+  let effCounts=new Array(k).fill(0);
+
+  if(eff<=20000){
+    const cum=[];
+    let s=0;
+    for(const p of probs){s+=p;cum.push(s);}
+    for(let i=0;i<eff;i++){
+      const r=rng();
+      for(let j=0;j<k;j++){
+        if(r<=cum[j]){effCounts[j]++;break;}
+      }
+    }
+  }else{
+    // Approximate each category as normal around Ne*p.
+    // Then clip at zero and renormalize. This is fast and visually adequate.
+    for(let i=0;i<k;i++){
+      const mean=eff*probs[i];
+      const sd=Math.sqrt(Math.max(0.0001,eff*probs[i]*(1-probs[i])));
+      effCounts[i]=Math.max(0,mean+normal(rng)*sd);
+    }
+  }
+
+  const sum=effCounts.reduce((a,b)=>a+b,0);
+  if(sum<=0) return probs;
+  return effCounts.map(c=>c/sum);
+}
+
+function simulate(){
+  pause();
+  hasSimulation=true;
+  const st=readSettings();
+  if(!st) return;
+  const rng=makeRng();
+
+  populations=makePopulationPath(st.startPop,st.endPop,st.gens,rng,st.growthRange,st.blackSwanProb,st.blackSwanLoss);
+  data=[];
+
+  let probs=[...st.shares];
+
+  for(let g=0;g<=st.gens;g++){
+    const pop=populations[g];
+    const ne=Math.max(1,Math.round(pop*st.neRatio));
+
+    if(g>0){
+      probs=driftFromNe(probs,ne,rng);
+    }
+
+    const counts=normalizeToTotal(probs.map(p=>p*pop),pop);
+    const total=counts.reduce((a,b)=>a+b,0);
+    probs=counts.map(c=>c/total);
+
+    data.push({generation:g,population:pop,ne,counts,shares:[...probs]});
+  }
+
+  const gr=averageAnnualGrowth(st.startPop,st.endPop,st.gens);
+  yearsOut.textContent=gr.years.toLocaleString();
+  growthOut.textContent=(gr.r*100).toFixed(3)+"%";
+  currentGen=0;
+  draw();
+}
+
+function xScale(g){
+  const gens=data.length?data.length-1:50;
+  return 80+(g/gens)*960;
+}
+function yScale(pct){
+  return 710-(pct/100)*610;
+}
+function radius(pct){
+  return 10+Math.sqrt(Math.max(0,pct))*4.2;
+}
+
+function drawAxes(){
+  ctx.strokeStyle="#d8dde3"; ctx.lineWidth=1; ctx.setLineDash([5,4]);
+  ctx.font="13px system-ui"; ctx.fillStyle="#475569"; ctx.textAlign="right";
+  for(let y=0;y<=100;y+=10){
+    const yy=yScale(y);
+    ctx.beginPath(); ctx.moveTo(70,yy); ctx.lineTo(1060,yy); ctx.stroke();
+    ctx.fillText(y+"%",60,yy+4);
+  }
+  ctx.setLineDash([]);
+  ctx.strokeStyle="#94a3b8"; ctx.beginPath(); ctx.moveTo(80,100); ctx.lineTo(80,710); ctx.lineTo(1060,710); ctx.stroke();
+  ctx.textAlign="center";
+  const gens=data.length?data.length-1:50;
+  const step=Math.max(1,Math.round(gens/10));
+  for(let g=0;g<=gens;g+=step){
+    const x=xScale(g);
+    ctx.fillText(g,x,732);
+  }
+  ctx.fillText("Generation",570,760);
+  ctx.save(); ctx.translate(22,405); ctx.rotate(-Math.PI/2); ctx.fillText("Share in population",0,0); ctx.restore();
+}
+
+
+function drawStackedArea(){
+  const a=areaCtx;
+  a.clearRect(0,0,areaCanvas.width,areaCanvas.height);
+  a.fillStyle="#fff";
+  a.fillRect(0,0,areaCanvas.width,areaCanvas.height);
+
+  const left=80,right=1060,top=28,bottom=178;
+  a.strokeStyle="#e2e8f0";
+  a.lineWidth=1;
+  a.setLineDash([4,4]);
+  a.font="12px system-ui";
+  a.fillStyle="#64748b";
+  a.textAlign="right";
+  for(let pct=0;pct<=100;pct+=25){
+    const yy=bottom-(pct/100)*(bottom-top);
+    a.beginPath(); a.moveTo(left,yy); a.lineTo(right,yy); a.stroke();
+    a.fillText(pct+"%",left-8,yy+4);
+  }
+  a.setLineDash([]);
+  a.strokeStyle="#94a3b8";
+  a.beginPath(); a.moveTo(left,top); a.lineTo(left,bottom); a.lineTo(right,bottom); a.stroke();
+  a.fillStyle="#334155";
+  a.font="13px system-ui";
+  a.textAlign="center";
+  a.fillText("Stacked haplogroup share up to current generation", (left+right)/2, 18);
+  a.fillText("Generation", (left+right)/2, 216);
+
+  if(!hasSimulation || !data.length){
+    a.fillStyle="#64748b";
+    a.font="14px system-ui";
+    a.fillText("Press Start / re-simulate to generate a history.", (left+right)/2, (top+bottom)/2);
+    return;
+  }
+
+  const gens=data.length-1;
+  const x=g=>left+(g/gens)*(right-left);
+  const y=p=>bottom-p*(bottom-top);
+
+  const maxG=currentGen;
+  let base=new Array(maxG+1).fill(0);
+  for(let h=0;h<5;h++){
+    a.beginPath();
+    for(let g=0;g<=maxG;g++){
+      const yy=y(base[g]+data[g].shares[h]);
+      if(g===0) a.moveTo(x(g),yy); else a.lineTo(x(g),yy);
+    }
+    for(let g=maxG;g>=0;g--){
+      const yy=y(base[g]);
+      a.lineTo(x(g),yy);
+    }
+    a.closePath();
+    a.fillStyle=colors[h];
+    a.globalAlpha=0.45;
+    a.fill();
+    a.globalAlpha=1;
+    for(let g=0;g<=maxG;g++) base[g]+=data[g].shares[h];
+  }
+
+  const cx=x(currentGen);
+  a.strokeStyle="#0f172a";
+  a.lineWidth=1.5;
+  a.beginPath(); a.moveTo(cx,top); a.lineTo(cx,bottom); a.stroke();
+
+  const step=Math.max(1,Math.round(gens/10));
+  a.font="12px system-ui";
+  a.fillStyle="#334155";
+  for(let g=0;g<=gens;g+=step) a.fillText(g,x(g),bottom+18);
+}
+
+
+function drawPopulationChart(){
+  const a=populationCtx;
+  a.clearRect(0,0,populationCanvas.width,populationCanvas.height);
+  a.fillStyle="#fff";
+  a.fillRect(0,0,populationCanvas.width,populationCanvas.height);
+
+  const left=80,right=1060,top=28,bottom=178;
+  const scale=populationScaleInput ? populationScaleInput.value : "log";
+
+  // Placeholder axes before the first simulation.
+  if(!hasSimulation || !populations.length){
+    a.strokeStyle="#e2e8f0";
+    a.lineWidth=1;
+    a.setLineDash([4,4]);
+    a.font="12px system-ui";
+    a.fillStyle="#64748b";
+    a.textAlign="right";
+    for(let i=0;i<=4;i++){
+      const yy=bottom-i*(bottom-top)/4;
+      a.beginPath(); a.moveTo(left,yy); a.lineTo(right,yy); a.stroke();
+    }
+    a.setLineDash([]);
+    a.strokeStyle="#94a3b8";
+    a.beginPath(); a.moveTo(left,top); a.lineTo(left,bottom); a.lineTo(right,bottom); a.stroke();
+    a.fillStyle="#334155";
+    a.font="13px system-ui";
+    a.textAlign="center";
+    a.fillText("Total population development ("+(scale==="log"?"logarithmic scale":"linear scale")+")", (left+right)/2, 18);
+    a.fillText("Generation", (left+right)/2, 216);
+    a.fillStyle="#64748b";
+    a.font="14px system-ui";
+    a.fillText("Press Start / re-simulate to generate a demographic path.", (left+right)/2, (top+bottom)/2);
+    return;
+  }
+
+  const gens=populations.length-1;
+  const x=g=>left+(g/gens)*(right-left);
+  const maxPop=Math.max(...populations);
+  const minPop=Math.min(...populations);
+
+  let y, labelValues=[];
+  if(scale==="log"){
+    const logMin=Math.log10(Math.max(1,minPop));
+    const logMax=Math.log10(Math.max(2,maxPop));
+    const span=Math.max(0.0001,logMax-logMin);
+    y=v=>bottom-((Math.log10(Math.max(1,v))-logMin)/span)*(bottom-top);
+    const firstPow=Math.ceil(logMin);
+    const lastPow=Math.floor(logMax);
+    labelValues=[minPop];
+    for(let p=firstPow;p<=lastPow;p++) labelValues.push(Math.pow(10,p));
+    labelValues.push(maxPop);
+    labelValues=[...new Set(labelValues.map(v=>Math.round(v)))].filter(v=>v>=minPop && v<=maxPop).sort((a,b)=>a-b);
+  }else{
+    const span=Math.max(1,maxPop-minPop);
+    y=v=>bottom-((v-minPop)/span)*(bottom-top);
+    for(let i=0;i<=4;i++) labelValues.push(Math.round(minPop+i*span/4));
+  }
+
+  a.strokeStyle="#e2e8f0";
+  a.lineWidth=1;
+  a.setLineDash([4,4]);
+  a.font="12px system-ui";
+  a.fillStyle="#64748b";
+  a.textAlign="right";
+  for(const val of labelValues){
+    const yy=y(val);
+    a.beginPath(); a.moveTo(left,yy); a.lineTo(right,yy); a.stroke();
+    a.fillText(Math.round(val).toLocaleString(),left-8,yy+4);
+  }
+  a.setLineDash([]);
+
+  a.strokeStyle="rgba(15,99,216,0.25)";
+  a.lineWidth=2;
+  a.beginPath();
+  for(let g=0;g<=gens;g++){
+    const xx=x(g), yy=y(populations[g]);
+    if(g===0) a.moveTo(xx,yy); else a.lineTo(xx,yy);
+  }
+  a.stroke();
+
+  a.strokeStyle="#0b63d8";
+  a.lineWidth=3;
+  a.beginPath();
+  for(let g=0;g<=currentGen;g++){
+    const xx=x(g), yy=y(populations[g]);
+    if(g===0) a.moveTo(xx,yy); else a.lineTo(xx,yy);
+  }
+  a.stroke();
+
+  const cx=x(currentGen), cy=y(populations[currentGen]);
+  a.fillStyle="#0b63d8";
+  a.beginPath(); a.arc(cx,cy,5,0,Math.PI*2); a.fill();
+  a.strokeStyle="#0f172a";
+  a.lineWidth=1.5;
+  a.beginPath(); a.moveTo(cx,top); a.lineTo(cx,bottom); a.stroke();
+
+  a.strokeStyle="#94a3b8";
+  a.lineWidth=1;
+  a.beginPath(); a.moveTo(left,top); a.lineTo(left,bottom); a.lineTo(right,bottom); a.stroke();
+
+  a.fillStyle="#334155";
+  a.font="13px system-ui";
+  a.textAlign="center";
+  a.fillText("Total population development ("+(scale==="log"?"logarithmic scale":"linear scale")+")", (left+right)/2, 18);
+  a.fillText("Generation", (left+right)/2, 216);
+
+  const step=Math.max(1,Math.round(gens/10));
+  a.font="12px system-ui";
+  for(let g=0;g<=gens;g+=step) a.fillText(g,x(g),bottom+18);
+
+  a.textAlign="left";
+  a.fillStyle="#0f172a";
+  a.font="12px system-ui";
+  a.fillText("Current: "+populations[currentGen].toLocaleString(), cx+8, Math.max(top+12, cy-8));
+}
+
+
+
+function driftMetrics(){
+  if(!data.length || currentGen < 0 || currentGen >= data.length) return null;
+  const initial=data[0].shares;
+  const current=data[currentGen].shares;
+  let totalAbs=0;
+  let maxIdx=0;
+  let maxSigned=0;
+  let maxAbs=-1;
+  let extinct=0;
+
+  for(let i=0;i<initial.length;i++){
+    const signed=(current[i]-initial[i])*100;
+    const abs=Math.abs(signed);
+    totalAbs+=abs;
+    if(abs>maxAbs){
+      maxAbs=abs;
+      maxSigned=signed;
+      maxIdx=i;
+    }
+    if(current[i] <= 1e-12) extinct++;
+  }
+
+  return {
+    shift: totalAbs/2,
+    maxIdx,
+    maxSigned,
+    extinct
+  };
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(!hasSimulation || !data.length){drawAxes();drawStackedArea();drawPopulationChart();return;}
+  drawAxes();
+
+  for(let h=0;h<5;h++){
+    ctx.strokeStyle=colors[h]; ctx.globalAlpha=0.28; ctx.lineWidth=2;
+    ctx.beginPath();
+    let started=false;
+    for(let g=0;g<=currentGen;g++){
+      const share=data[g].shares[h]*100;
+      if(share<=0){
+        if(started){ ctx.stroke(); ctx.beginPath(); started=false; }
+        continue;
+      }
+      const x=xScale(g), y=yScale(share);
+      if(!started){ ctx.moveTo(x,y); started=true; }
+      else ctx.lineTo(x,y);
+    }
+    if(started) ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+
+  const row=data[currentGen];
+  const items=names.map((name,i)=>({name,i,share:row.shares[i]*100,count:row.counts[i]})).sort((a,b)=>b.share-a.share);
+
+  const drawItems=[...items].filter(item=>item.share>0).sort((a,b)=>b.share-a.share);
+  for(const item of drawItems){
+    const x=xScale(currentGen), y=yScale(item.share), r=radius(item.share);
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=colors[item.i];
+    ctx.globalAlpha=0.45; ctx.fill(); ctx.globalAlpha=1;
+    ctx.strokeStyle="rgba(255,255,255,0.9)"; ctx.lineWidth=1.2; ctx.stroke();
+
+    ctx.fillStyle="#fff"; ctx.font="bold 13px system-ui"; ctx.textAlign="center";
+    ctx.fillText(item.name,x,y-2);
+    ctx.font="bold 11px system-ui";
+    ctx.fillText(item.share.toFixed(1)+"%",x,y+13);
+  }
+
+  genOut.textContent=currentGen;
+  popOut.textContent=row.population.toLocaleString();
+  neOut.textContent=row.ne.toLocaleString();
+  const dmSide=driftMetrics();
+  const driftOutEl=document.getElementById("driftOut");
+  if(driftOutEl) driftOutEl.textContent=dmSide?dmSide.shift.toFixed(1)+" pp":"—";
+
+  topbox.innerHTML=`<b>Generation ${currentGen}</b><br>Total population: ${row.population.toLocaleString()}<br>Effective male population: ${row.ne.toLocaleString()}<br>`+
+    items.map(it=>`HG ${it.name}: <b>${it.share.toFixed(2)}%</b> (${it.count.toLocaleString()})`).join("<br>");
+
+  const dm=driftMetrics();
+  if(dm){
+    const sign=dm.maxSigned>=0?"+":"";
+    topbox.innerHTML += `<br><br><b>Genetic drift (distribution shift):</b> ${dm.shift.toFixed(1)} percentage points<br><b>Largest single change:</b> HG ${names[dm.maxIdx]} ${sign}${dm.maxSigned.toFixed(1)} pp<br><b>Extinct haplogroups:</b> ${dm.extinct}`;
+  }
+
+
+  legend.innerHTML=names.map((n,i)=>`<div class="legend-row"><span class="swatch" style="background:${colors[i]}"></span>Haplogroup ${n}</div>`).join("");
+  drawStackedArea();
+  drawPopulationChart();
+}
+
+function play(){
+  if(timer) return;
+  timer=setInterval(()=>{
+    if(!data.length) simulate();
+
+    if(currentGen>=data.length-1){
+      pause();
+      currentGen=data.length-1;
+      draw();
+      return;
+    }
+
+    currentGen++;
+    draw();
+  },450);
+}
+function pause(){ if(timer){clearInterval(timer);timer=null;} }
+function reset(){ pause(); currentGen=0; draw(); }
+
+function stepForward(n){
+  pause();
+  if(!data.length) simulate();
+  currentGen=Math.min(data.length-1,currentGen+n);
+  draw();
+}
+
+startBtn.addEventListener("click",simulate);
+playBtn.addEventListener("click",play);
+stepOneBtn.addEventListener("click",()=>stepForward(1));
+stepTenBtn.addEventListener("click",()=>stepForward(10));
+pauseBtn.addEventListener("click",pause);
+resetBtn.addEventListener("click",reset);
+[genInput,startPopInput,endPopInput,neRatioInput,growthRangeInput,blackSwanProbInput,blackSwanLossInput].forEach(el=>el.addEventListener("change",()=>{readSettings();}));
+if(populationScaleInput) populationScaleInput.addEventListener("change",drawPopulationChart);
+for(let i=0;i<5;i++) document.getElementById("hg"+i).addEventListener("input",readSettings);
+
+hasSimulation=false; data=[]; populations=[]; currentGen=0; draw();
+</script>
+</body>
+</html>
